@@ -1,0 +1,7 @@
+model,noise,spearman,top5_overlap,top5_overlap_if_pred_unchanged,flip_rate
+LogisticRegression,missing_0.2,0.832,0.901,0.918,0.115
+LogisticRegression,category_0.2,0.835,0.921,0.925,0.07
+LogisticRegression,gaussian_1.0,0.921,0.846,0.849,0.054
+RandomForest,missing_0.2,0.817,0.909,0.914,0.084
+RandomForest,category_0.2,0.835,0.943,0.945,0.059
+RandomForest,gaussian_1.0,0.885,0.87,0.869,0.039

@@ -1,0 +1,91 @@
+{
+  "model": "LogisticRegression",
+  "seed": 42,
+  "numeric": [
+    "age",
+    "trestbps",
+    "chol",
+    "thalach",
+    "oldpeak"
+  ],
+  "categorical": [
+    "sex",
+    "cp",
+    "fbs",
+    "restecg",
+    "exang",
+    "slope",
+    "ca",
+    "thal"
+  ],
+  "numeric_ranges": {
+    "age": [
+      29.0,
+      77.0
+    ],
+    "trestbps": [
+      94.0,
+      200.0
+    ],
+    "chol": [
+      126.0,
+      564.0
+    ],
+    "thalach": [
+      71.0,
+      202.0
+    ],
+    "oldpeak": [
+      0.0,
+      6.2
+    ]
+  },
+  "categorical_values": {
+    "sex": [
+      0.0,
+      1.0
+    ],
+    "cp": [
+      1.0,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "fbs": [
+      0.0,
+      1.0
+    ],
+    "restecg": [
+      0.0,
+      1.0,
+      2.0
+    ],
+    "exang": [
+      0.0,
+      1.0
+    ],
+    "slope": [
+      1.0,
+      2.0,
+      3.0
+    ],
+    "ca": [
+      0.0,
+      1.0,
+      2.0,
+      3.0
+    ],
+    "thal": [
+      3.0,
+      6.0,
+      7.0
+    ]
+  },
+  "versions": {
+    "python": "3.12.10",
+    "sklearn": "1.9.1",
+    "pandas": "3.1.0",
+    "numpy": "2.5.4"
+  },
+  "note": "Educational prototype. Not clinically validated."
+}

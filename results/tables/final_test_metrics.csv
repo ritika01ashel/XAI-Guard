@@ -1,0 +1,2 @@
+accuracy,precision,recall,specificity,f1,roc_auc
+0.885,0.839,0.929,0.848,0.881,0.966
