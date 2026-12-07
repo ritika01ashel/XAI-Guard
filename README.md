@@ -28,7 +28,7 @@ The project follows an eight-step workflow:
 
 ### Eight-Step Methodology Diagram
 
-![XAI-Guard Methodology](app/assets/methodology.png)
+![XAI-Guard Methodology](assets/methodology.png)
 
 ## 3. Technologies Used
 
