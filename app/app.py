@@ -224,15 +224,7 @@ if not st.session_state.get("authenticated", False):
                 else:
                     st.error("An account with this email already exists. Please log in.")
 
-        st.markdown(
-            '<div class="login-foot">XAI-Guard · Educational AI Research Project<br>Not intended for medical diagnosis or treatment.</div>',
-            unsafe_allow_html=True
-        )
-
     st.stop()
-
-
-
 
 
 # --------------------------------------------------
