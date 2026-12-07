@@ -741,11 +741,6 @@ with predict_tab:
 
             col2.metric("Predicted Class", prediction)
 
-            st.caption(
-                "The score is not verified as a calibrated probability "
-                "and is not a personal estimate of disease likelihood."
-            )
-
             st.subheader("SHAP Waterfall Explanation")
 
             Z, values = explain(pipe, explainer, X)
@@ -978,12 +973,3 @@ with about_tab:
         "risk predictions and study model robustness."
     )
 
-# --------------------------------------------------
-# 13. FOOTER
-# --------------------------------------------------
-
-st.divider()
-
-st.caption(
-    "XAI-Guard is an educational research prototype, not a medical diagnostic tool."
-)
