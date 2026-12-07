@@ -1,7 +1,14 @@
 
 import sys
+import base64
 import json
+import sqlite3
+import hashlib
+import hmac
+import secrets
+import re
 from pathlib import Path
+from textwrap import dedent
 
 import streamlit as st
 import numpy as np
@@ -26,13 +33,384 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("🛡️ XAI-Guard")
-st.subheader("Noise-Resilient and Interpretable Machine Learning")
-st.warning(
-    "Educational research prototype only. "
-    "Not intended for medical diagnosis or treatment."
+# --------------------------------------------------
+# 2. LIGHT, ACCESSIBLE THEME + INDIVIDUAL ACCOUNTS
+# --------------------------------------------------
+
+st.markdown(
+    """
+    <style>
+    .stApp { background: #fff7f0; color: #20242b; }
+    [data-testid="stSidebar"] { background: #ffefe4; }
+    [data-testid="stHeader"] { background: rgba(255,247,240,0.9); }
+    h1, h2, h3, p, label, .stMarkdown { color: #20242b; }
+    div.stButton > button, div.stFormSubmitButton > button {
+        background: #087e8b; color: white; border: 0; border-radius: 9px;
+        font-weight: 600;
+    }
+    div.stButton > button:hover, div.stFormSubmitButton > button:hover {
+        background: #06636d; color: white; border: 0;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True
 )
 
+AUTH_DB = ROOT / "data" / "users.db"
+AUTH_DB.parent.mkdir(parents=True, exist_ok=True)
+HEART_IMAGE = ROOT / "assets" / "heart_xai_guard.png"
+
+
+def init_auth_db():
+    with sqlite3.connect(AUTH_DB) as connection:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                salt TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+
+
+def hash_password(password, salt):
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"),
+        bytes.fromhex(salt), 310000
+    ).hex()
+
+
+def create_account(email, password):
+    salt = secrets.token_hex(16)
+    password_hash = hash_password(password, salt)
+    try:
+        with sqlite3.connect(AUTH_DB) as connection:
+            connection.execute(
+                "INSERT INTO users (email, password_hash, salt) VALUES (?, ?, ?)",
+                (email, password_hash, salt)
+            )
+        return True
+    except sqlite3.IntegrityError:
+        return False
+
+
+def verify_account(email, password):
+    with sqlite3.connect(AUTH_DB) as connection:
+        user = connection.execute(
+            "SELECT password_hash, salt FROM users WHERE email = ?",
+            (email,)
+        ).fetchone()
+    if user is None:
+        return False
+    return hmac.compare_digest(hash_password(password, user[1]), user[0])
+
+
+init_auth_db()
+
+if not st.session_state.get("authenticated", False):
+    # Use the medical lab image as a true page background. The form controls
+    # remain native Streamlit widgets so login and signup are functional.
+    LOGIN_BG = ROOT / "assets" / "login_medical_background.jpg"
+    if LOGIN_BG.exists():
+        encoded_bg = base64.b64encode(LOGIN_BG.read_bytes()).decode("utf-8")
+        bg_css = f"url(data:image/jpeg;base64,{encoded_bg})"
+    else:
+        bg_css = "linear-gradient(135deg, #fce5d9, #fff7f0)"
+
+    st.markdown(
+        f"""
+        <style>
+        .stApp {{
+            background-image: linear-gradient(rgba(255,247,240,.14), rgba(255,247,240,.14)), {bg_css};
+            background-size: cover;
+            background-position: center center;
+            background-attachment: fixed;
+        }}
+        [data-testid="stHeader"] {{ background: rgba(255,255,255,0); }}
+        .block-container {{ max-width: 1180px; padding-top: 2.2rem; padding-bottom: 2rem; }}
+        .login-brand {{ text-align:center; margin: 0 auto 1.1rem auto; color:#20242b; }}
+        .login-brand .shield {{ font-size: 2.4rem; line-height:1.2; }}
+        .login-brand h1 {{ color:#20242b; font-size:2.35rem; margin:.15rem 0 .25rem 0; }}
+        .login-brand p {{ color:#4f5962; font-size:1rem; margin:0; }}
+        [data-testid="stForm"] {{
+            background: rgba(255,255,255,.91);
+            border: 1px solid rgba(255,255,255,.95);
+            border-radius: 20px;
+            padding: 1.35rem 1.45rem 1.1rem 1.45rem;
+            box-shadow: 0 12px 36px rgba(92,55,43,.16);
+            backdrop-filter: blur(10px);
+        }}
+        [data-testid="stTextInput"] label {{ color:#27323a !important; font-weight:600; }}
+        [data-testid="stTextInput"] input {{
+            background:#fff !important; color:#20242b !important;
+            border:1px solid #d7dce0 !important; border-radius:10px !important;
+        }}
+        div.stButton > button, div.stFormSubmitButton > button {{
+            background:#ff9b83 !important; color:#20242b !important;
+            border:0 !important; border-radius:10px !important;
+            font-weight:700; min-height:2.8rem;
+        }}
+        div.stButton > button:hover, div.stFormSubmitButton > button:hover {{
+            background:#f1846b !important; color:#20242b !important;
+        }}
+        [data-testid="stRadio"] label {{ color:#27323a !important; }}
+        .login-foot {{ text-align:center; color:#46515a; font-size:.82rem; margin-top:1rem; }}
+        @media (max-width: 700px) {{
+            .block-container {{ padding: 1rem .7rem; }}
+            .login-brand h1 {{ font-size:1.9rem; }}
+            [data-testid="stForm"] {{ padding:1rem; }}
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True
+    )
+
+    spacer_left, center, spacer_right = st.columns([1, 1.18, 1])
+    with center:
+        st.markdown(
+            """
+            <div class="login-brand">
+              <div class="shield">🛡️</div>
+              <h1>XAI-Guard</h1>
+              <p>Welcome to your Explainable AI workspace</p>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+        auth_choice = st.radio(
+            "Account access",
+            ["Login", "Create an account"],
+            horizontal=True,
+            label_visibility="collapsed",
+            key="auth_choice"
+        )
+
+        if auth_choice == "Login":
+            st.markdown("### Login to your account")
+            with st.form("login_form", clear_on_submit=False):
+                login_email = st.text_input("Email address", placeholder="Enter your email").strip().lower()
+                login_password = st.text_input("Password", type="password", placeholder="Enter your password")
+                login_submit = st.form_submit_button("Login", width="stretch")
+            if login_submit:
+                if verify_account(login_email, login_password):
+                    st.session_state["authenticated"] = True
+                    st.session_state["user_email"] = login_email
+                    st.rerun()
+                else:
+                    st.error("Email or password is incorrect. If you are new, create an account first.")
+        else:
+            st.markdown("### Create your account")
+            with st.form("signup_form", clear_on_submit=False):
+                signup_email = st.text_input("Email address", placeholder="Enter your email", key="signup_email").strip().lower()
+                signup_password = st.text_input("Password", type="password", placeholder="At least 8 characters", key="signup_password")
+                confirm_password = st.text_input("Confirm password", type="password", placeholder="Re-enter your password")
+                signup_submit = st.form_submit_button("Create account", width="stretch")
+            if signup_submit:
+                if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", signup_email):
+                    st.error("Enter a valid email address.")
+                elif len(signup_password) < 8:
+                    st.error("Use a password with at least 8 characters.")
+                elif signup_password != confirm_password:
+                    st.error("The passwords do not match.")
+                elif create_account(signup_email, signup_password):
+                    st.session_state["authenticated"] = True
+                    st.session_state["user_email"] = signup_email
+                    st.success("Account created. You are now logged in.")
+                    st.rerun()
+                else:
+                    st.error("An account with this email already exists. Please log in.")
+
+        st.markdown(
+            '<div class="login-foot">XAI-Guard · Educational AI Research Project<br>Not intended for medical diagnosis or treatment.</div>',
+            unsafe_allow_html=True
+        )
+
+    st.stop()
+
+
+
+
+
+# --------------------------------------------------
+# XAI-GUARD HOMEPAGE - CLEAN DASHBOARD DESIGN
+# --------------------------------------------------
+
+st.markdown("""
+<style>
+.stApp {
+    background: linear-gradient(120deg, #eef5ff, #fff1f7);
+    color: #14234b;
+}
+[data-testid="stSidebar"] {
+    background: #e8f0ff;
+}
+[data-testid="stHeader"] {
+    background: rgba(238, 245, 255, 0.85);
+}
+.block-container {
+    padding-top: 1.5rem;
+    padding-bottom: 2rem;
+}
+.xai-hero {
+    background: linear-gradient(110deg, #dceaff, #ffddec);
+    border: 1px solid #d5e1ff;
+    border-radius: 22px;
+    padding: 30px;
+    min-height: 245px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+.xai-title {
+    color: #101d50;
+    font-size: 42px;
+    line-height: 1.15;
+    font-weight: 800;
+    margin-bottom: 18px;
+}
+.xai-subtitle {
+    color: #26365f;
+    font-size: 21px;
+    line-height: 1.45;
+    font-weight: 600;
+}
+.xai-card {
+    background: rgba(255,255,255,.94);
+    border: 1px solid #dce5ff;
+    border-radius: 19px;
+    padding: 20px;
+    min-height: 125px;
+    box-shadow: 0 4px 14px rgba(50, 75, 130, .05);
+}
+.xai-card-label {
+    color: #35446b;
+    font-size: 15px;
+    font-weight: 600;
+}
+.xai-card-value {
+    color: #101d50;
+    font-size: 30px;
+    line-height: 1.3;
+    font-weight: 800;
+    margin-top: 8px;
+}
+.xai-section-title {
+    color: #101d50;
+    font-size: 27px;
+    font-weight: 750;
+    padding: 5px 0 12px 0;
+}
+</style>
+""", unsafe_allow_html=True)
+
+
+def get_test_accuracy():
+    """Read the evaluated test accuracy from the project's evidence CSV."""
+    metrics_path = ROOT / "results" / "tables" / "final_test_metrics.csv"
+
+    if not metrics_path.exists():
+        return None
+
+    try:
+        metrics_df = pd.read_csv(metrics_path)
+        if metrics_df.empty:
+            return None
+
+        # Case 1: accuracy is stored as a column, e.g. Accuracy or test_accuracy.
+        for column in metrics_df.columns:
+            normalized = re.sub(r"[^a-z]", "", str(column).lower())
+            if normalized in {"accuracy", "testaccuracy", "accuracyscore"}:
+                value = pd.to_numeric(metrics_df[column], errors="coerce").dropna()
+                if not value.empty:
+                    return float(value.iloc[0])
+
+        # Case 2: metrics are stored as rows, e.g. Metric, Value.
+        metric_column = next(
+            (c for c in metrics_df.columns
+             if str(c).strip().lower() in {"metric", "measure", "name"}),
+            None
+        )
+        value_column = next(
+            (c for c in metrics_df.columns
+             if str(c).strip().lower() in {"value", "score", "result"}),
+            None
+        )
+        if metric_column is not None and value_column is not None:
+            labels = metrics_df[metric_column].astype(str).str.lower()
+            matches = metrics_df[labels.str.contains("accuracy", na=False)]
+            if not matches.empty:
+                value = pd.to_numeric(matches.iloc[0][value_column], errors="coerce")
+                if pd.notna(value):
+                    return float(value)
+
+    except Exception:
+        return None
+
+    return None
+
+
+# HERO BANNER
+hero_left, hero_right = st.columns([1.15, 1], gap="medium")
+
+with hero_left:
+    st.markdown("""
+    <div class="xai-hero">
+        <div class="xai-title">🛡️ XAI-Guard</div>
+        <div class="xai-subtitle">
+            Noise-Resilient and Interpretable<br>
+            Machine Learning
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+with hero_right:
+    if HEART_IMAGE.exists():
+        st.image(str(HEART_IMAGE), width="stretch")
+    else:
+        st.info("Add heart_xai_guard.png to the assets folder.")
+
+st.write("")
+
+# METRIC CARDS
+model_accuracy = get_test_accuracy()
+if model_accuracy is None:
+    accuracy_display = "Not available"
+elif abs(model_accuracy) <= 1:
+    accuracy_display = f"{model_accuracy * 100:.1f}%"
+else:
+    accuracy_display = f"{model_accuracy:.1f}%"
+
+metric1, metric2, metric3 = st.columns(3, gap="medium")
+
+with metric1:
+    st.markdown(f"""
+    <div class="xai-card">
+        <div class="xai-card-label">❤️ Model Accuracy</div>
+        <div class="xai-card-value">{accuracy_display}</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+with metric2:
+    st.markdown("""
+    <div class="xai-card">
+        <div class="xai-card-label">🧪 No. of Models</div>
+        <div class="xai-card-value">1</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+with metric3:
+    st.markdown("""
+    <div class="xai-card">
+        <div class="xai-card-label">🛡️ Robust & Explainable</div>
+        <div class="xai-card-value">AI</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+st.write("")
 # --------------------------------------------------
 # 2. FEATURE LABELS
 # --------------------------------------------------
@@ -200,32 +578,49 @@ def show_waterfall(values, base, data, names):
 # 5. EVIDENCE DISPLAY
 # --------------------------------------------------
 
-def show_csv(filename):
 
+
+def show_csv(filename):
     path = ROOT / "results" / "tables" / filename
 
-    if path.exists():
-        st.dataframe(
-            pd.read_csv(path),
-            use_container_width=True
-        )
-    else:
+    if not path.exists():
         st.info(f"{filename} not found.")
+        return
+
+    try:
+        df = pd.read_csv(path, encoding="utf-8-sig")
+        st.dataframe(df, width="stretch")
+
+    except UnicodeDecodeError:
+        st.error(
+            f"{filename} is not a valid UTF-8 CSV file. "
+            "Please check that the correct CSV file is being loaded."
+        )
+
+    except Exception as e:
+        st.error(f"Could not read {filename}: {e}")
 
 
 def show_image(filename):
-
+    """Display an image from the results/figures folder."""
     path = ROOT / "results" / "figures" / filename
 
-    if path.exists():
-        st.image(str(path), use_container_width=True)
-    else:
+    if not path.exists():
         st.info(f"{filename} not found.")
+        return
+
+    try:
+        st.image(str(path), width="stretch")
+
+    except Exception as e:
+        st.error(f"Could not display {filename}: {e}")
+
+
 
 
 # --------------------------------------------------
 # 6. LOAD APPLICATION
-# --------------------------------------------------
+# -------------------------------------------------
 
 try:
     pipe, meta, explainer, names, base, context = load_model()
@@ -239,6 +634,12 @@ columns = meta["numeric"] + meta["categorical"]
 # --------------------------------------------------
 # 7. USER INPUT
 # --------------------------------------------------
+
+st.sidebar.success(f"Logged in: {st.session_state.get('user_email', '')}")
+if st.sidebar.button("Log out", width="stretch"):
+    for key in list(st.session_state.keys()):
+        del st.session_state[key]
+    st.rerun()
 
 st.sidebar.header("Input Features")
 st.sidebar.caption("Use example values for demonstration.")
@@ -334,7 +735,7 @@ with predict_tab:
 
             col1, col2 = st.columns(2)
 
-            col1.metric("Model Score", f"{score:.3f}")
+            col1.metric("Prediction Score", f"{score:.1%}")
 
             prediction = 1 if score >= 0.5 else 0
 
@@ -487,7 +888,8 @@ with evidence_tab:
 
     st.header("Experimental Evidence")
 
-    st.subheader("Baseline Model Comparison")
+    st.subheader("Baseline Model Comparison (Cross-Validation)")
+    st.caption("Mean accuracy and standard deviation across validation folds.")
     show_csv("baseline_cv.csv")
 
     st.subheader("Noise Experiment")
@@ -508,6 +910,7 @@ with evidence_tab:
     show_image("shap_summary_LogisticRegression.png")
 
 
+
 # --------------------------------------------------
 # 12. ABOUT PROJECT
 # --------------------------------------------------
@@ -516,35 +919,63 @@ with about_tab:
 
     st.header("About XAI-Guard")
 
-    st.subheader("Problem Statement")
-
     st.write(
-        "Machine-learning models can be difficult to interpret "
-        "and may behave differently when input data contains "
-        "missing or noisy values. XAI-Guard investigates "
-        "explainability and robustness."
+        "XAI-Guard is an explainable and noise-resilient "
+        "machine learning project for heart disease risk prediction. "
+        "It uses clinical data to generate predictions and SHAP "
+        "explanations, while studying model stability under noisy inputs."
     )
 
+    # METHODOLOGY
     st.subheader("Methodology")
 
     st.write(
-        "UCI Cleveland Dataset → Preprocessing → Logistic Regression "
-        "→ SHAP Explainability → Noise Experiments → Evaluation"
+        "The project follows these eight steps to develop, "
+        "evaluate, explain, and deploy the prediction system."
     )
 
-    st.subheader("Technologies")
+    METHODOLOGY_IMAGE = ROOT / "assets" / "methodology.png"
 
-    st.write(
-        "Python, Pandas, NumPy, Scikit-learn, SHAP, Matplotlib "
-        "and Streamlit."
-    )
+    if METHODOLOGY_IMAGE.exists():
+        st.image(str(METHODOLOGY_IMAGE), width="stretch")
+        st.caption("Eight-step workflow of the XAI-Guard project.")
+    else:
+        st.warning(
+            "Methodology image not found. "
+            "Please add methodology.png to the assets folder."
+        )
 
+    # TECHNOLOGIES
+    st.subheader("Technologies Used")
+
+    st.markdown("""
+    - **Programming:** Python
+    - **Data Processing:** Pandas, NumPy
+    - **Machine Learning:** Scikit-learn
+    - **Explainable AI:** SHAP
+    - **Visualization:** Matplotlib
+    - **Web Application:** Streamlit
+    - **Testing:** Pytest
+    """)
+
+    # LIMITATIONS
     st.subheader("Limitations")
 
     st.write(
-        "Small single-source dataset, no external validation, "
-        "uncalibrated scores and no established clinical validity. "
-        "This project is an educational research prototype."
+        "This project uses a limited, single-source heart disease "
+        "dataset and simulated noise experiments. It has not been "
+        "externally or clinically validated. Predictions are for "
+        "educational and research purposes only and must not be "
+        "used as a medical diagnosis."
+    )
+
+    # CONCLUSION
+    st.subheader("Conclusion")
+
+    st.write(
+        "XAI-Guard combines machine learning, noise testing, "
+        "and explainable AI to provide understandable heart disease "
+        "risk predictions and study model robustness."
     )
 
 # --------------------------------------------------
@@ -554,5 +985,5 @@ with about_tab:
 st.divider()
 
 st.caption(
-    "XAI-Guard | Explainable AI Research Project | Educational Prototype"
+    "XAI-Guard is an educational research prototype, not a medical diagnostic tool."
 )
